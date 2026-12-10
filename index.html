@@ -601,6 +601,21 @@
   @keyframes titila{ from{ opacity:.55; box-shadow:0 0 .6vh currentColor; } to{ opacity:1; box-shadow:0 0 1.8vh .3vh currentColor; } }
   @media (max-aspect-ratio:1/1){ .nav-wrap{ flex-direction:column; align-items:stretch; } .nut{ order:2; height:46%; } .nav-text{ order:1; justify-content:center; padding:8vh 4vw 0; }
     .nav-t{ font-size:min(11vw,9vh); } .nav-s{ font-size:min(9vw,7vh); } .nav-text .duo{ width:60vw; } .nav-d{ font-size:min(3.4vw,2vh); max-width:30ch; } .chis{ display:none; } }
+
+  /* ============ PRODUCTO DESTACADO: grande y ajustado a la pantalla ============ */
+  .pg-feat{ grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(2rem,4vw,6rem); }
+  .pg-feat .product-art{ min-height:0; }
+  .pg-feat .photo{ width:min(100%,calc(var(--vh) * 60)); height:calc(var(--vh) * 76); box-shadow:0 2.6rem 5rem -1.8rem rgba(154,100,50,.5); }
+  .pg-feat .eyebrow{ font-size:clamp(.9rem,1.35vw,1.7rem); }
+  .pg-feat .headline.sm{ font-size:clamp(2.8rem,min(7vw,12vh),8.5rem); }
+  .pg-feat .body-text{ max-width:30ch; font-size:clamp(1.15rem,1.75vw,2.1rem); -webkit-line-clamp:3; }
+  .pg-feat .price{ font-size:clamp(2.8rem,min(5.8vw,10vh),6.5rem); }
+  .pg-feat .spec-line{ font-size:clamp(.8rem,1.05vw,1.2rem); }
+  .pg-feat .mini{ gap:clamp(1rem,2vw,2.2rem); }
+  .pg-feat .mini .thumb{ width:clamp(3rem,4.6vw,5.4rem); height:clamp(3rem,4.6vw,5.4rem); }
+  .pg-feat .mini .mn{ font-size:clamp(.75rem,1vw,1.15rem); }
+  @media (max-aspect-ratio:4/5){ .pg-feat{ gap:2vh; } .pg-feat .photo{ width:min(86%,calc(var(--vh) * 40)); height:calc(var(--vh) * 44); margin:0 auto; }
+    .pg-feat .headline.sm{ font-size:clamp(2.4rem,min(11vw,7vh),6rem); } .pg-feat .body-text{ font-size:clamp(1rem,3.4vw,1.8rem); } .pg-feat .price{ font-size:clamp(2.4rem,9vw,5rem); } }
 </style>
 </head>
 <body>
@@ -3286,7 +3301,7 @@ var qrcode = function() {
   function feat(p, sib, tag){
     var n = splitName(p.nombre), cof = isCoffee(p);
     return { kind:"feat", dur:9000, imgs:imgsOf([p].concat(sib||[])), html:
-      '<div class="product-grid"><div class="product-copy" data-anim><span class="eyebrow">'+(tag||whyTag(p))+'</span>' +
+      '<div class="product-grid pg-feat"><div class="product-copy" data-anim><span class="eyebrow">'+(tag||whyTag(p))+'</span>' +
       '<h2 class="headline sm">'+(n[0]?'<span>'+n[0]+'</span>':'')+'<b>'+n[1]+'</b></h2><span class="rule" data-anim aria-hidden="true"></span>' +
       (p.descripcion ? '<p class="body-text">'+esc(p.descripcion)+'</p>' : '') +
       (p.precio!=null ? '<div class="price">'+priceHTML(p)+'</div>' : '') +
@@ -3324,7 +3339,7 @@ var qrcode = function() {
   function promoScene(pr){
     var n = splitName(pr.titulo), pp = { nombre:pr.titulo, imagen:pr.imagen };
     return { kind:"feat", dur:10000, imgs:imgsOf([pp]), html:
-      '<div class="product-grid"><div class="product-copy" data-anim><span class="eyebrow">Promoción'+(pr.etiqueta?' · '+esc(pr.etiqueta):'')+'</span>' +
+      '<div class="product-grid pg-feat"><div class="product-copy" data-anim><span class="eyebrow">Promoción'+(pr.etiqueta?' · '+esc(pr.etiqueta):'')+'</span>' +
       '<h2 class="headline sm">'+(n[0]?'<span>'+n[0]+'</span>':'')+'<b>'+n[1]+'</b></h2><span class="rule" data-anim aria-hidden="true"></span>' +
       (pr.descripcion ? '<p class="body-text">'+esc(pr.descripcion)+'</p>' : '') +
       (pr.precio!=null ? '<div class="price">'+(pr.antes!=null?'<span class="old">'+money(pr.antes)+'</span>':'')+money(pr.precio)+'</div>' : '') +
