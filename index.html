@@ -3076,7 +3076,7 @@ var qrcode = function() {
     var n = 0, k; for(k in MSG.bad){ n++; }
     var t = MSG.menu + (MSG.live ? " · " + MSG.live : "") + (MSG.weather ? " · " + MSG.weather : "") + (n ? " · " + n + " fotos no cargan" : "");
     var s = document.getElementById("menuStatus"); if(s) s.textContent = t;
-    var d = document.getElementById("dbg"); if(d) d.textContent = t;
+    var d = document.getElementById("dbg"); if(d){ var ln = [], q; for(q in MSG.why){ ln.push("✗ " + MSG.why[q] + " · …" + q.slice(-46)); } d.textContent = t + (ln.length ? "\n" + ln.slice(-8).join("\n") : ""); d.style.whiteSpace = "pre-wrap"; }
   }
   /* Lo que cambia seguido (promos, fotos/ocultos del admin, Jam) se lee cada 30–60 s y se aplica YA, sin esperar al fin del ciclo */
   var RAW = null, OVR = [], PROMOS = [], lastSig = "", dirty = false;
@@ -3447,23 +3447,66 @@ var qrcode = function() {
     return e;
   }
   function imgFirst(e){ if(e.st !== 0) return; var k = IMGQ.indexOf(e); if(k > 0){ IMGQ.splice(k, 1); IMGQ.unshift(e); } }
-  function imgPump(){ while(IMGRUN < 3 && IMGQ.length){ imgLoad(IMGQ.shift()); } }
+  function imgPump(){ while(IMGRUN < 2 && IMGQ.length){ imgLoad(IMGQ.shift()); } }
   function imgFlush(e, good){ var c = e.cbs; e.cbs = []; for(var i = 0; i < c.length; i++){ c[i](good); } }
+  MSG.why = {};
+  var SQ = Promise.resolve(), MAXD = 1100;
+  /* Reduce la foto a ~1100 px (JPG/PNG liviano): una foto de 4000 px puede gastar 60 MB de memoria y reiniciar la TV */
+  function shrink(blob){
+    return new Promise(function(res, rej){
+      var src = URL.createObjectURL(blob), im = new Image();
+      im.onload = function(){
+        try{
+          var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, MAXD / Math.max(w, h, 1));
+          if(k >= 1 && blob.size < 400000){ im.src = ""; URL.revokeObjectURL(src); return res(URL.createObjectURL(blob)); }
+          var cv = document.createElement("canvas"), cx, png = blob.type === "image/png", mt = png ? "image/png" : "image/jpeg";
+          cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+          cx = cv.getContext("2d"); if(!png){ cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); }
+          cx.drawImage(im, 0, 0, cv.width, cv.height); im.src = ""; URL.revokeObjectURL(src);
+          if(!cv.toBlob){ var d = cv.toDataURL(mt, .86); cv.width = cv.height = 1; return res(d); }
+          cv.toBlob(function(o){ cv.width = cv.height = 1; if(o){ res(URL.createObjectURL(o)); } else { rej(new Error("decode")); } }, mt, .86);
+        }catch(err){ rej(new Error("decode")); }
+      };
+      im.onerror = function(){ URL.revokeObjectURL(src); rej(new Error("decode")); };
+      im.src = src;
+    });
+  }
+  function shrinkQ(blob){ var p = SQ.then(function(){ return shrink(blob); }); SQ = p.then(function(){}, function(){}); return p; }   // una a la vez
   function imgLoad(e){
-    var im = new Image(), done = false, t;
+    var done = false, ctl = window.AbortController ? new AbortController() : null, t;
     IMGRUN++; e.tries++; e.st = 1;
-    function fin(good){
+    function fin(good, why, hard){
       if(done) return; done = true; clearTimeout(t); IMGRUN--;
-      if(good){ e.st = 2; e.el = im; e.url = im.src; delete MSG.bad[e.u]; imgFlush(e, true); }
-      else if(e.tries < 4){ e.st = 0; setTimeout(function(){ IMGQ.push(e); imgPump(); }, 1500 * e.tries); }
-      else { e.st = 3; e.ft = Date.now(); MSG.bad[e.u] = 1; if(window.console) console.warn("Foto no carga:", e.u); status(); imgFlush(e, false); }
+      if(good){ e.st = 2; e.url = good; delete MSG.bad[e.u]; delete MSG.why[e.u]; imgFlush(e, true); }
+      else {
+        MSG.why[e.u] = why || "error";
+        if(!hard && e.tries < 4){ e.st = 0; setTimeout(function(){ IMGQ.push(e); imgPump(); }, 1500 * e.tries); }
+        else { e.st = 3; e.ft = Date.now(); MSG.bad[e.u] = 1; if(window.console) console.warn("Foto no carga (" + why + "):", e.u); status(); imgFlush(e, false); }
+      }
       imgPump();
     }
-    im.onload = function(){ if(im.decode){ im.decode().then(function(){ fin(true); }, function(){ fin(true); }); } else { fin(true); } };
-    im.onerror = function(){ fin(false); };
-    t = setTimeout(function(){ im.onload = im.onerror = null; im.src = ""; fin(false); }, 20000);
-    im.referrerPolicy = "no-referrer"; im.decoding = "async";
-    im.src = e.tries > 1 ? e.u + (e.u.indexOf("?") < 0 ? "?" : "&") + "_r=" + e.tries : e.u;
+    function direct(why){                       // plan B: carga normal si el servidor no permite descargarla con fetch
+      var im = new Image();
+      im.onload = function(){ im.onload = im.onerror = null; fin(e.u); };
+      im.onerror = function(){ fin(false, "no carga (" + why + ")"); };
+      im.referrerPolicy = "no-referrer"; im.src = e.u;
+    }
+    t = setTimeout(function(){ if(ctl){ try{ ctl.abort(); }catch(x){} } fin(false, "tiempo agotado"); }, 30000);
+    if(!window.fetch || !window.URL || !URL.createObjectURL){ return direct("sin fetch"); }
+    fetch(e.u, { referrerPolicy:"no-referrer", signal: ctl ? ctl.signal : undefined }).then(function(r){
+      if(!r.ok){ var er = new Error("HTTP " + r.status); er.http = r.status; throw er; }
+      return r.blob();
+    }).then(function(b){
+      if(done) return;
+      if(!b || !b.size){ throw new Error("respuesta vacía"); }
+      return shrinkQ(b).then(function(u){ if(done){ return; } fin(u); });
+    }).catch(function(err){
+      if(done) return;
+      if(err && err.http){ return fin(false, err.http === 403 ? "HTTP 403: reglas de Storage no permiten leerla" : "HTTP " + err.http, err.http >= 400 && err.http < 500); }
+      if(err && err.message === "decode"){ return fin(false, "formato de imagen no soportado por esta TV", true); }
+      if(err && err.name === "TypeError"){ return direct("CORS/red"); }
+      fin(false, String(err && err.message || err));
+    });
   }
   function warmScenes(from, n, first){
     var i, j, u, list;
@@ -3626,7 +3669,7 @@ var qrcode = function() {
     for(i=0;i<N;i++){ b=document.createElement("i"); b.style.left=((i+.5)*100/N)+"%";
       b.style.top="2.6vh"; b.style.color=b.style.background=cols[i%4]; b.style.animationDelay=(-(i*.37)%1.8)+"s"; L.appendChild(b); }
   }
-  var c=document.getElementById("chispas"), x=c.getContext("2d"), W, H, P=[], last=0, lite=/[?&]lite=1/.test(location.search);
+  var c=document.getElementById("chispas"), x=c.getContext("2d"), W, H, P=[], last=0, lite=/[?&]lite=1/.test(location.search) || (!/[?&]lite=0/.test(location.search) && (/Tizen|Web0S|webOS|SMART-?TV|SmartTV|HbbTV|NetCast|BRAVIA|AFT[A-Z]|CrKey|Android.*TV|Roku|VIDAA/i.test(navigator.userAgent) || (navigator.deviceMemory && navigator.deviceMemory<=2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency<=2)));
   if(lite || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)){ root.classList.add("lite"); return; }
   function size(){ W=c.width=innerWidth; H=c.height=innerHeight; }
   size(); addEventListener("resize", size);
