@@ -2922,13 +2922,33 @@ var qrcode = function() {
   }
 
   /* ============ LECTURA DE FIREBASE ============ */
+  /* Lee la URL de la foto sin importar cómo se guardó (texto, lista, mapa, Drive, Dropbox, ruta de Storage...) */
+  var IMGKEYS = ["imagen","imagenUrl","imagenURL","urlImagen","imagen_url","imageUrl","imageURL","image_url","image","foto","fotoUrl","fotoURL","urlFoto","img","imgUrl","photo","photoUrl","picture","portada","thumbnail","imagenes","fotos","images","url"];
+  function imgStr(v){
+    if(Array.isArray(v)) v = v[0];
+    if(v && typeof v === "object") v = v.url || v.src || v.downloadURL || v.downloadUrl || v.path || v.fullPath || "";
+    if(typeof v !== "string") return "";
+    v = v.trim().replace(/^["']+|["']+$/g, "");
+    if(!v) return "";
+    if(/^data:image\//i.test(v)) return v;
+    if(v.indexOf("//") === 0) v = "https:" + v;
+    var m = v.match(/drive\.google\.com\/file\/d\/([\w-]+)/i) || v.match(/(?:drive|docs)\.google\.com\/(?:open|uc|thumbnail)\?[^#]*\bid=([\w-]+)/i);
+    if(m) return "https://drive.google.com/thumbnail?id=" + m[1] + "&sz=w1200";
+    if(/^https?:\/\//i.test(v)){
+      v = v.replace(/^http:/i, "https:").replace(/ /g, "%20");
+      if(/^https:\/\/(www\.)?dropbox\.com\//i.test(v)){ v = /[?&]raw=1/.test(v) ? v : (/[?&]dl=\d/.test(v) ? v.replace(/([?&])dl=\d/, "$1raw=1") : v + (v.indexOf("?") < 0 ? "?" : "&") + "raw=1"); }
+      return v;
+    }
+    if(/^[a-z][a-z0-9+.\-]*:/i.test(v) && !/^gs:/i.test(v)) return "";
+    v = v.replace(/^gs:\/\/[^\/]+\//i, "").replace(/^\/+/, "");
+    return v ? STORAGE + encodeURIComponent(v) + "?alt=media" : "";
+  }
   function imageOf(o){
-    var ks = ["imagen","imagenUrl","imageUrl","image","foto","fotoUrl","img","photo","url"], i, v;
-    for(i=0;i<ks.length;i++){ v = o[ks[i]];
-      if(typeof v !== "string" || !v.trim()) continue; v = v.trim();
-      if(/^https?:\/\//i.test(v)) return v.replace(/^http:/i,"https:");
-      v = v.replace(/^gs:\/\/[^\/]+\//i,"").replace(/^\/+/,"");
-      if(v) return STORAGE + encodeURIComponent(v) + "?alt=media";
+    var i, k, u;
+    for(i = 0; i < IMGKEYS.length; i++){ u = imgStr(o[IMGKEYS[i]]); if(u) return u; }
+    /* último recurso: cualquier campo que sea claramente la URL de una foto */
+    for(k in o){
+      if(typeof o[k] === "string" && /^https?:\/\/\S+$/i.test(o[k].trim()) && (/\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(o[k]) || /firebasestorage|googleusercontent|storage\.googleapis|drive\.google/i.test(o[k]))){ u = imgStr(o[k]); if(u) return u; }
     }
     return "";
   }
@@ -2986,7 +3006,8 @@ var qrcode = function() {
     if(v.stringValue!==undefined) return v.stringValue; if(v.integerValue!==undefined) return +v.integerValue; if(v.doubleValue!==undefined) return v.doubleValue;
     if(v.booleanValue!==undefined) return v.booleanValue;
     if(v.timestampValue!==undefined) return v.timestampValue;
-    if(v.arrayValue){ var a = v.arrayValue.values||[], i, x; for(i=0;i<a.length;i++){ x = fsVal(a[i]); if(typeof x==="string") return x; } }
+    if(v.mapValue){ var mf = v.mapValue.fields||{}, mo = {}, mk; for(mk in mf){ mo[mk] = fsVal(mf[mk]); } return mo; }
+    if(v.arrayValue){ var a = v.arrayValue.values||[], i, x; for(i=0;i<a.length;i++){ x = fsVal(a[i]); if(typeof x==="string" || (x && typeof x==="object")) return x; } }
     return null;
   }
   function fsGet(col, tok, acc){
@@ -2995,7 +3016,7 @@ var qrcode = function() {
     return fetch(u, { cache:"no-store" }).then(function(r){
       try{ var hd = r.headers.get("date"), tt = hd ? Date.parse(hd) : 0; if(tt) CLK = tt - Date.now(); }catch(e){}
       if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function(j){
-      (j.documents||[]).forEach(function(d){ var o = { id:d.name.split("/").pop() }, f = d.fields||{}, k; for(k in f){ o[k] = fsVal(f[k]); } acc.push(o); });
+      (j.documents||[]).forEach(function(d){ var o = { id:d.name.split("/").pop() }, f = d.fields||{}, k; for(k in f){ var val = fsVal(f[k]); if(val && typeof val === "object" && !/im(a|á)g|foto|photo|img|url|picture|portada|thumb/i.test(k)) val = null; o[k] = val; } acc.push(o); });
       return j.nextPageToken ? fsGet(col, j.nextPageToken, acc) : acc;
     });
   }
@@ -3009,7 +3030,7 @@ var qrcode = function() {
   }
   function status(){
     var n = 0, k; for(k in MSG.bad){ n++; }
-    var t = MSG.menu + (MSG.live ? " · " + MSG.live : "") + (MSG.weather ? " · " + MSG.weather : "") + (n ? " · " + n + " fotos no cargan" : "");
+    var t = MSG.menu + (MSG.live ? " · " + MSG.live : "") + (MSG.weather ? " · " + MSG.weather : "") + (n ? " · " + n + " fotos no cargan: " + Object.keys(MSG.bad).map(function(u){ return NAMEOF[u] || "?"; }).join(", ") : "");
     var s = document.getElementById("menuStatus"); if(s) s.textContent = t;
     var d = document.getElementById("dbg"); if(d) d.textContent = t;
   }
@@ -3069,7 +3090,7 @@ var qrcode = function() {
 
   /* ============ TIEMPO REAL (SDK de Firebase: el kiosko se entera al instante, sin recargar) ============ */
   var RT = { on:false, got:{}, cats:[], prods:[], ovr:[], promos:[], t:null };
-  function docsOf(s){ return s.docs.map(function(d){ var o = d.data(), k; o.id = d.id; for(k in o){ if(o[k] && typeof o[k] === "object" && typeof o[k].toDate === "function"){ o[k] = ""; } else if(Array.isArray(o[k])){ o[k] = ""; } } return o; }); }
+  function docsOf(s){ return s.docs.map(function(d){ var o = d.data(), k; o.id = d.id; for(k in o){ if(o[k] && typeof o[k] === "object" && typeof o[k].toDate === "function"){ o[k] = ""; } else if(Array.isArray(o[k])){ var f0 = o[k][0]; o[k] = (typeof f0 === "string" || (f0 && typeof f0 === "object")) ? f0 : ""; } } return o; }); }
   function rtApply(){
     clearTimeout(RT.t);
     RT.t = setTimeout(function(){
@@ -3163,7 +3184,7 @@ var qrcode = function() {
   function hash(s){ var h = 2166136261, i; s = String(s); for(i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h,16777619); } return (h>>>0)/4294967296; }
   function splitName(name){ var w = name.split(/\s+/); if(w.length<2) return ["", esc(name)]; var k = Math.ceil(w.length/2); return [esc(w.slice(0,k).join(" ")), esc(w.slice(k).join(" "))]; }
   function priceHTML(p){ return p.precio!=null ? money(p.precio) + (p.precioNota==="adicional" ? " <small>adic.</small>" : "") : ""; }
-  function photo(p, cls){ return '<div class="'+cls+'" data-img="'+esc(p.imagen)+'"><span class="ph-l">'+esc((p.nombre||"?").charAt(0).toUpperCase())+'</span></div>'; }
+  function photo(p, cls){ return '<div class="'+cls+'" data-img="'+esc(p.imagen)+'"'+(p.imagenMenu && p.imagenMenu !== p.imagen ? ' data-alt="'+esc(p.imagenMenu)+'"' : '')+'><span class="ph-l">'+esc((p.nombre||"?").charAt(0).toUpperCase())+'</span></div>'; }
   function brewSVG(){ var m = STATIC.drip.match(/<svg class="brew"[\s\S]*?<\/svg>/); return m ? m[0] : ""; }
 
   /* ============ INTELIGENCIA: qué es cada producto y cuánto conviene ahora ============ */
@@ -3235,7 +3256,8 @@ var qrcode = function() {
   /* ============ CONSTRUCTORES DE ESCENA ============ */
   function starChip(p){ return p.star ? '<span class="stb">★ Destacado</span>' : ""; }
   function cmChip(p){ return isCoffee(p) ? '<span class="cm">Café Mandre</span>' : ""; }
-  function imgsOf(l){ return l.map(function(p){ return p.imagen; }).filter(Boolean); }
+  var NAMEOF = {};
+  function imgsOf(l){ var out = []; l.forEach(function(p){ if(p.imagen){ out.push(p.imagen); NAMEOF[p.imagen] = p.nombre; } if(p.imagenMenu && p.imagenMenu !== p.imagen){ out.push(p.imagenMenu); NAMEOF[p.imagenMenu] = p.nombre; } }); return out; }
   function mini(list){
     if(!list || !list.length) return "";
     return '<div class="mini">' + list.map(function(q){ return '<div class="m">'+photo(q,"thumb")+'<div class="mn">'+esc(q.nombre)+(q.precio!=null?'<b>'+money(q.precio)+'</b>':'')+'</div></div>'; }).join("") + '</div>';
@@ -3369,23 +3391,46 @@ var qrcode = function() {
   var startBtnLabel = document.getElementById("startBtnLabel"), detectSize = document.getElementById("detectSize");
   var SC = [], idx = 0, timer = null, current = null, running = false, curKind = "";
 
+  function variants(u){
+    var v = [{ u:u, p:"no-referrer" }, { u:u, p:"" }];                       // 1) sin referrer  2) con referrer normal (algunos servidores lo exigen)
+    if(/%25[0-9a-f]{2}/i.test(u)){ try{ var d = decodeURIComponent(u); v.push({ u:d, p:"no-referrer" }); }catch(e){} }   // URL codificada dos veces
+    return v;
+  }
   function preload(urls){
-    var ok = {};
-    return Promise.all(urls.map(function(u){ return new Promise(function(res){
-      var im = new Image(), t = setTimeout(function(){ ok[u] = true; res(); }, 7000);
-      im.onload = function(){ ok[u] = true; clearTimeout(t); res(); };
-      im.onerror = function(){ clearTimeout(t); MSG.bad[u] = 1; if(window.console) console.warn("Foto no carga:", u); status(); res(); };
-      im.referrerPolicy = "no-referrer"; im.src = u;
+    var ok = {}, seen = {}, list = urls.filter(function(u){ if(seen[u]) return false; seen[u] = 1; return true; });
+    return Promise.all(list.map(function(u){ return new Promise(function(res){
+      var vs = variants(u), i = 0, t, done = false;
+      function fin(){ if(!done){ done = true; clearTimeout(t); res(); } }
+      function go(){
+        var c = vs[i], im = new Image();
+        im.onload = function(){ ok[u] = c; fin(); };
+        im.onerror = function(){
+          if(++i < vs.length){ go(); return; }
+          if(!ok.__r || !ok.__r[u]){ (ok.__r = ok.__r || {})[u] = 1; i = 0; setTimeout(go, 1200); return; }   // una vuelta más de reintento
+          MSG.bad[u] = 1; if(window.console) console.warn("Foto no carga:", NAMEOF[u] || "?", u); status(); fin();
+        };
+        if(c.p) im.referrerPolicy = c.p;
+        im.src = c.u;
+      }
+      t = setTimeout(function(){ if(!ok[u]) ok[u] = vs[0]; fin(); }, 9000);   // si tarda, se muestra igual y carga cuando llegue
+      go();
     }); })).then(function(){ return ok; });
   }
   function applyImages(el, ok){
     var n = el.querySelectorAll("[data-img]"), i;
     for(i=0;i<n.length;i++){ (function(box){
-      var u = box.getAttribute("data-img");
-      if(!u || !ok[u]){ box.classList.add("empty"); return; }
-      var im = document.createElement("img"); im.alt = ""; im.referrerPolicy = "no-referrer";
-      im.onerror = function(){ box.classList.add("empty"); if(im.parentNode) im.parentNode.removeChild(im); };
-      im.src = u; box.insertBefore(im, box.firstChild);
+      var u = box.getAttribute("data-img"), a = box.getAttribute("data-alt"), list = [], k = 0;
+      if(u && ok[u]) list.push(ok[u]);
+      if(a && ok[a]) list.push(ok[a]);
+      if(!list.length){ box.classList.add("empty"); return; }
+      var im = document.createElement("img"); im.alt = ""; im.decoding = "async";
+      function setC(c){ if(c.p) im.referrerPolicy = c.p; else im.removeAttribute("referrerpolicy"); im.src = c.u; }
+      im.onerror = function(){
+        k++;
+        if(k < list.length){ setC(list[k]); return; }
+        box.classList.add("empty"); if(im.parentNode) im.parentNode.removeChild(im);
+      };
+      setC(list[0]); box.insertBefore(im, box.firstChild);
     })(n[i]); }
   }
   function retrigger(el){
