@@ -3394,6 +3394,8 @@ var qrcode = function() {
   function variants(u){
     var v = [{ u:u, p:"no-referrer" }, { u:u, p:"" }];                       // 1) sin referrer  2) con referrer normal (algunos servidores lo exigen)
     if(/%25[0-9a-f]{2}/i.test(u)){ try{ var d = decodeURIComponent(u); v.push({ u:d, p:"no-referrer" }); }catch(e){} }   // URL codificada dos veces
+    /* 3) versión liviana: si la foto original es muy pesada para la TV, se pide reducida (800 px, JPG) a un redimensionador público */
+    if(/^https:\/\//i.test(u) && !/weserv\.nl/i.test(u)){ v.push({ u:"https://images.weserv.nl/?url=" + encodeURIComponent(u) + "&w=800&h=800&fit=inside&q=80&output=jpg", p:"no-referrer" }); }
     return v;
   }
   function preload(urls){
@@ -3412,7 +3414,7 @@ var qrcode = function() {
         if(c.p) im.referrerPolicy = c.p;
         im.src = c.u;
       }
-      t = setTimeout(function(){ if(!ok[u]) ok[u] = vs[0]; fin(); }, 9000);   // si tarda, se muestra igual y carga cuando llegue
+      t = setTimeout(function(){ if(!ok[u]) ok[u] = vs[0]; fin(); }, 14000);   // si tarda, se muestra igual y carga cuando llegue
       go();
     }); })).then(function(){ return ok; });
   }
